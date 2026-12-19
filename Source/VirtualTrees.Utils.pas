@@ -185,6 +185,15 @@ function Divide(const Dimension: Integer; const DivideBy: Integer): Integer; ove
 /// </summary>
 function Divide(const Dimension: Single; const DivideBy: Integer): Single; overload; {$IF CompilerVersion >= 18}inline;{$IFEND}
 
+{$IF (CompilerVersion >= 21) and (CompilerVersion < 32)}
+/// <summary>
+/// Winapi.Windows declares GetTickCount64() only since RAD Studio 10.2, see issue #1410.
+/// Not for Delphi 7/2009: the "delayed" import needs Delphi 2010, VirtualTrees.ClipBoard uses GetTickCount there.
+/// </summary>
+function GetTickCount64: UInt64; stdcall;
+{$EXTERNALSYM GetTickCount64}
+{$IFEND}
+
 implementation
 
 uses
@@ -200,6 +209,12 @@ const
 {$IF CompilerVersion < 23}
 function SHDoDragDrop; external 'shell32.dll' name 'SHDoDragDrop';
 function GetTextExtentPoint32W; external 'gdi32.dll' name 'GetTextExtentPoint32W';
+{$IFEND}
+{$IF (CompilerVersion >= 21) and (CompilerVersion < 32)}
+// Issue #1410: Same import as in Winapi.Windows of RAD Studio 10.2 and later.
+{$WARN SYMBOL_PLATFORM OFF} // W1002 for "delayed"
+function GetTickCount64; external kernel32 name 'GetTickCount64' delayed;
+{$WARN SYMBOL_PLATFORM DEFAULT}
 {$IFEND}
 
 procedure ApplyDragImage(const pDataObject: IDataObject; pBitmap: TBitmap);

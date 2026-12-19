@@ -499,6 +499,7 @@ type
     FHotMinusBM,
     FSelectedHotPlusBM,
     FSelectedHotMinusBM: TBitmap;                // small bitmaps used for hot tree buttons
+    FButtonImages: TBitmap;                      // The six button bitmaps side by side, used for painting. Needs only two GDI handles, see issue #1082
     FImages,                                     // normal images in the tree
     FStateImages,                                // state images in the tree
     FCustomCheckImages: TCustomImageList;        // application defined check images
@@ -779,6 +780,7 @@ type
     procedure FixupTotalHeight(Node: PVirtualNode);
     function GetBackgroundBitmap(Source: TVTBackground; aBkgColor: TColor): TBitmap;
     function GetBottomNode: PVirtualNode;
+    function GetCheckImages: TCustomImageList;
     function GetCheckState(Node: PVirtualNode): TCheckState;
     function GetCheckType(Node: PVirtualNode): TCheckType;
     function GetChildCount(Node: PVirtualNode): Cardinal;
@@ -1775,7 +1777,7 @@ type
       IncludeFiltered: Boolean = False): TVTVirtualNodeEnumeration;
     property BottomNode: PVirtualNode read GetBottomNode write SetBottomNode;
     property CheckedCount: Integer read GetCheckedCount;
-    property CheckImages: TCustomImageList read FCheckImages;
+    property CheckImages: TCustomImageList read GetCheckImages;
     property CheckState[Node: PVirtualNode]: TCheckState read GetCheckState write SetCheckState;
     property CheckType[Node: PVirtualNode]: TCheckType read GetCheckType write SetCheckType;
     property ChildCount[Node: PVirtualNode]: Cardinal read GetChildCount write SetChildCount;
@@ -1888,6 +1890,9 @@ type
   TVTHeaderCracker = class(TVTHeader);
   TVirtualTreeColumnCracker = class(TVirtualTreeColumn);
   TBaseVirtualTreeCracker = class(TBaseVirtualTree);
+
+  // The order of the button images in TBaseVirtualTree.FButtonImages, see issue #1082
+  TVTButtonImage = (biPlus, biHotPlus, biSelectedHotPlus, biMinus, biHotMinus, biSelectedHotMinus);
 
   // streaming support
   TMagicID = array[0..5] of WideChar;
@@ -2309,6 +2314,7 @@ begin
   FHotMinusBM := TBitmap.Create;
   FSelectedHotPlusBM := TBitmap.Create;
   FSelectedHotMinusBM := TBitmap.Create;
+  FButtonImages := TBitmap.Create;
 
   FBorderStyle := {$IF CompilerVersion >= 20}TFormBorderStyle.{$IFEND}bsSingle;
   FButtonStyle := bsRectangle;
@@ -2428,6 +2434,7 @@ begin
   FHotMinusBM.Free;
   FSelectedHotPlusBM.Free;
   FSelectedHotMinusBM.Free;
+  FButtonImages.Free;
 
   // Fixes issue #1002
   Images := nil;
@@ -2945,7 +2952,7 @@ begin
 
   // Initialize short hand variables to speed up tests below.
   DoSwitch := ssCtrl in FDrawSelShiftState;
-  WithCheck := (toCheckSupport in FOptions.MiscOptions) and Assigned(FCheckImages);
+  WithCheck := (toCheckSupport in FOptions.MiscOptions) and Assigned(CheckImages);
   // Don't check the events here as descendant trees might have overriden the DoGetImageIndex method.
   WithStateImages := Assigned(FStateImages) or Assigned(OnGetImageIndexEx);
   if WithCheck then
@@ -3463,6 +3470,20 @@ end;
 
 //----------------------------------------------------------------------------------------------------------------------
 
+function TBaseVirtualTree.GetCheckImages: TCustomImageList;
+
+// Returns the image list with the check images. The system check images are created on first use and not in CreateWnd
+// any more, because the image list costs several GDI handles per tree and many trees never show check boxes.
+// See issue #1082. Like before, they can only be created once the window handle exists.
+
+begin
+  if not Assigned(FCheckImages) and (FCheckImageKind = ckSystemDefault) and HandleAllocated then
+    FCheckImages := CreateSystemImageSet();
+  Result := FCheckImages;
+end;
+
+//----------------------------------------------------------------------------------------------------------------------
+
 function TBaseVirtualTree.GetCheckState(Node: PVirtualNode): TCheckState;
 
 begin
@@ -3531,7 +3552,7 @@ function TBaseVirtualTree.GetSyncCheckstateWithSelection(Node: PVirtualNode): Bo
 begin
   Result := (toSyncCheckboxesWithSelection in FOptions.SelectionOptions)
             and (toCheckSupport in FOptions.MiscOptions)
-            and Assigned(FCheckImages)
+            and Assigned(CheckImages)
             and (Node.CheckType = ctCheckBox);
 end;
 
@@ -3686,7 +3707,7 @@ begin
   if pElement <= {$IF CompilerVersion >= 20}TVTElement.{$IFEND}ofsToggleButton then
     exit;
 
-  if (toCheckSupport in TreeOptions.MiscOptions) and Assigned(FCheckImages) and (pNode.CheckType <> ctNone) and (pColumn = Header.MainColumn) then
+  if (toCheckSupport in TreeOptions.MiscOptions) and Assigned(CheckImages) and (pNode.CheckType <> ctNone) and (pColumn = Header.MainColumn) then
   begin
     Inc(pOffsets[{$IF CompilerVersion >= 20}TVTElement.{$IFEND}ofsCheckBox], fImagesMargin);
 
@@ -4432,6 +4453,47 @@ var
     end;
   end;
 
+  procedure UpdateButtonImages();
+
+  // Copies the six button bitmaps side by side into FButtonImages, which is used for painting, and releases the
+  // GDI handles of the six bitmaps. Each transparently painted TBitmap needs two GDI handles (bitmap and mask), so
+  // this reduces the GDI handles needed for the buttons from up to 12 to 2 per tree, see issue #1082.
+  // The six bitmaps are kept, so that OnPrepareButtonBitmaps and the PlusBM etc. properties keep working.
+
+  var
+    Bitmaps: array[TVTButtonImage] of TBitmap;
+    ButtonImage: TVTButtonImage;
+    CellWidth, CellHeight: Integer;
+  begin
+    Bitmaps[biPlus] := FPlusBM;
+    Bitmaps[biHotPlus] := FHotPlusBM;
+    Bitmaps[biSelectedHotPlus] := FSelectedHotPlusBM;
+    Bitmaps[biMinus] := FMinusBM;
+    Bitmaps[biHotMinus] := FHotMinusBM;
+    Bitmaps[biSelectedHotMinus] := FSelectedHotMinusBM;
+    // OnPrepareButtonBitmaps may change the size of single bitmaps, so use the largest one as cell size.
+    CellWidth := 0;
+    CellHeight := 0;
+    for ButtonImage := Low(TVTButtonImage) to High(TVTButtonImage) do
+    begin
+      CellWidth := Max(CellWidth, Bitmaps[ButtonImage].Width);
+      CellHeight := Max(CellHeight, Bitmaps[ButtonImage].Height);
+    end;
+    FButtonImages.Width := CellWidth * (Ord(High(TVTButtonImage)) + 1); FButtonImages.Height := CellHeight; // .SetSize needs D2006+
+    FButtonImages.TransparentColor := ColorToRGB(FPlusBM.TransparentColor) and $FFFFFF;
+    FButtonImages.Transparent := True;
+    FButtonImages.Canvas.Brush.Color := FButtonImages.TransparentColor and $FFFFFF;
+    FButtonImages.Canvas.FillRect(Rect(0, 0, FButtonImages.Width, FButtonImages.Height));
+    for ButtonImage := Low(TVTButtonImage) to High(TVTButtonImage) do
+    begin
+      // Draw() copies the opaque pixels unchanged (including the alpha byte, which the mask creation of TBitmap
+      // takes into account) and leaves the transparent pixels in the transparent color of FButtonImages.
+      FButtonImages.Canvas.Draw(Ord(ButtonImage) * CellWidth, 0, Bitmaps[ButtonImage]);
+      // Keeps the image data in memory, but releases the GDI handles of the bitmap and its mask.
+      Bitmaps[ButtonImage].Dormant();
+    end;
+  end;
+
   //--------------- end local function ----------------------------------------
 
 const
@@ -4615,6 +4677,9 @@ begin
           CloseThemeData(Theme);
       end;// if NeedButtons
   end;// else
+
+  if NeedButtons then
+    UpdateButtonImages(); // See issue #1082
 
   if NeedLines then
   begin
@@ -5032,8 +5097,8 @@ begin
     FCheckImageKind := Value;
     if Value = ckCustom then
       FCheckImages := FCustomCheckImages
-    else if HandleAllocated then
-      FCheckImages := CreateSystemImageSet();
+    else
+      FCheckImages := nil; // The system check images are created on first use by GetCheckImages(), see issue #1082
     if HandleAllocated and (FUpdateCount = 0) and not (csLoading in ComponentState) then
       InvalidateRect(nil, False);
   end;
@@ -5078,8 +5143,13 @@ begin
     Value := cInitialDefaultNodeHeight;
   if FDefaultNodeHeight <> Value then
   begin
-	if (Parent <> nil) and (toAutoChangeScale in TreeOptions.AutoOptions) then
-      HandleNeeded(); // Create window handle and font proactively to prevent any unintended rescaling in AutoChnageScale(). See issue #1341
+    // Create window handle and font proactively to prevent any unintended rescaling in AutoChnageScale(). See issue #1341
+    // Not while loading from a DFM: There are no nodes yet that could be rescaled, and TControl.ReadState() assigns the Parent
+    // before the properties are read, so this would create the window handles of all parents in the middle of loading.
+    // Only if the topmost parent is a form: Otherwise, e.g. for a frame without parent, no window handle can be created
+    // and HandleNeeded() raises EInvalidOperation "Control '...' has no parent window". See issue #1375
+    if not (csLoading in ComponentState) and (toAutoChangeScale in TreeOptions.AutoOptions) and (GetParentForm(Self) <> nil) then
+      HandleNeeded();
     Inc(FRoot.TotalHeight, Value - FDefaultNodeHeight);
     FRoot.SetNodeHeight(FRoot.NodeHeight + Value - FDefaultNodeHeight);
     FDefaultNodeHeight := Value;
@@ -8110,6 +8180,7 @@ var
   DC: HDC;
   HeaderTarget: TRect;
   BorderSize: TSize;
+  SaveIndex: Integer;
 begin
   if tsVCLDragging in FStates then
     ImageList_DragShowNolock(False);
@@ -8126,7 +8197,25 @@ begin
   else
     GetUpdateRect(Handle, FUpdateRect, True);
 
-  inherited;
+  // Follow-up to #632: PaintTo places the client area right inside the border, but the header (non-client area)
+  // lies between them, so the rows would start at the top and the header would then cover the first one. Move
+  // the client paint below the header, as on screen. FHeaderRect already includes BorderWidth and the bevel,
+  // which PaintTo has applied, so subtract them (GetBorderDimensions is negative). WM_PRINTCLIENT does not come
+  // through here.
+  if (Message.DC <> 0) and (csPaintCopy in ControlState) and (hoVisible in FHeader.Options) then
+  begin
+    BorderSize := GetBorderDimensions;
+    SaveIndex := SaveDC(Message.DC);
+    try
+      MoveWindowOrg(Message.DC, FHeaderRect.Left + BorderSize.cx, FHeaderRect.Bottom + BorderSize.cy);
+      IntersectClipRect(Message.DC, 0, 0, ClientWidth, ClientHeight);
+      inherited;
+    finally
+      RestoreDC(Message.DC, SaveIndex);
+    end;
+  end
+  else
+    inherited;
 
   if tsVCLDragging in FStates then
     ImageList_DragShowNolock(True);
@@ -8982,11 +9071,9 @@ begin
     // Scale header
     TVTHeaderCracker(FHeader).ChangeScale(M, D);
     // Scale utility images, #796
-    if FCheckImageKind = ckSystemDefault then begin
+    // The system check images are recreated in the new size on their next use by GetCheckImages(), see issue #1082
+    if FCheckImageKind = ckSystemDefault then
       FreeAndNil(FCheckImages);
-      if HandleAllocated then
-        FCheckImages := CreateSystemImageSet();
-    end;
     UpdateHeaderRect();
     PrepareBitmaps(True, False); // See issue #991
   end;
@@ -8997,7 +9084,6 @@ end;
 procedure TBaseVirtualTree.ScaleNodeHeights(M, D: TDimension);
 var
   Run: PVirtualNode;
-  lNewNodeTotalHeight: TNodeHeight;
 begin
   // Scale also node heights
   BeginUpdate();
@@ -9005,16 +9091,11 @@ begin
     Run := GetFirstNoInit();
     while Assigned(Run) do
     begin
-      if vsInitialized in Run.States then
-        SetNodeHeight(Run, MulDiv(Run.NodeHeight, M, D))
-      else // prevent initialization of non-initialzed nodes
-      begin
-        Run.SetNodeHeight(MulDiv(Run.NodeHeight, M, D));
-        // The next three lines fix issue #1000
-        lNewNodeTotalHeight := MulDiv(Run.TotalHeight, M, D);
-        FRoot.TotalHeight := TNodeHeight(Int64(FRoot.TotalHeight) + Int64(lNewNodeTotalHeight) - Int64(Run.TotalHeight)); // Avoiding EIntOverflow exception.
-        Run.TotalHeight := lNewNodeTotalHeight;
-      end;
+      // SetNodeHeight() does not initialize nodes (issue #1000) and propagates only the node's own
+      // height change via AdjustTotalHeight(), which stops at collapsed or invisible parents. So
+      // uninitialized children of collapsed nodes no longer corrupt FRoot.TotalHeight and the
+      // scroll range stays correct after a DPI change (issue #1408).
+      SetNodeHeight(Run, MulDiv(Run.NodeHeight, M, D));
       Run := GetNextNoInit(Run);
     end; // while
   finally
@@ -9284,8 +9365,7 @@ begin
   inherited;
   DoStateChange([], [tsWindowCreating]);
 
-  if not Assigned(FCheckImages) then
-    FCheckImages := CreateSystemImageSet();
+  // The system check images are no longer created here but on first use by GetCheckImages(), see issue #1082
 
   if ((StyleServices.Enabled ) and (toThemeAware in TreeOptions.PaintOptions)  ) then
   begin
@@ -9640,7 +9720,7 @@ begin
       ImageOffset := Right - FMargin;
 
       // Check support is only available for the main column.
-      if MainColumnHit and (toCheckSupport in FOptions.MiscOptions) and Assigned(FCheckImages) and
+      if MainColumnHit and (toCheckSupport in FOptions.MiscOptions) and Assigned(CheckImages) and
         (HitInfo.HitNode.CheckType <> ctNone) then
         Dec(ImageOffset, FCheckImages.Width + FImagesMargin);
 
@@ -14634,7 +14714,7 @@ begin
       end;//if
     end
     else begin
-      if Assigned(FCheckImages) then
+      if Assigned(CheckImages) then
         lCheckImages := FCheckImages
       else
         lCheckImages := FCustomCheckImages;
@@ -14744,7 +14824,11 @@ procedure TBaseVirtualTree.PaintNodeButton(Canvas: TCanvas; Node: PVirtualNode; 
   ButtonX, ButtonY: TDimension; BidiMode: TBiDiMode);
 
 var
-  Bitmap: TBitmap;
+  ButtonImage: TVTButtonImage;
+  CellWidth: Integer;
+  MaskHandle: HBITMAP;
+  MaskDC: HDC;
+  OldMask: HGDIOBJ;
   XPos: TDimension;
   IsHot: Boolean;
   IsSelected : boolean;
@@ -14779,27 +14863,41 @@ begin
       if IsHot then
       begin
         if IsSelected then
-          BitMap := FSelectedHotMinusBM
+          ButtonImage := biSelectedHotMinus
         else
-          Bitmap := FHotMinusBM;
+          ButtonImage := biHotMinus;
       end
       else
-        Bitmap := FMinusBM;
+        ButtonImage := biMinus;
     end
     else
     begin
       if IsHot then
       begin
         if IsSelected then
-          BitMap := FSelectedHotPlusBM
+          ButtonImage := biSelectedHotPlus
         else
-          Bitmap := FHotPlusBM;
+          ButtonImage := biHotPlus;
       end
       else
-        Bitmap := FPlusBM;
+        ButtonImage := biPlus;
     end;
-    // Need to draw this masked.
-    Canvas.Draw(XPos, R.Top + ButtonY, Bitmap);
+    if FButtonImages.Empty then
+      Exit;
+    // All button images are in one bitmap, see PrepareBitmaps() and issue #1082. Need to draw this masked,
+    // in the same way as TBitmap.Draw() does it.
+    CellWidth := FButtonImages.Width div (Ord(High(TVTButtonImage)) + 1);
+    MaskHandle := FButtonImages.MaskHandle; // Must be called before FButtonImages.Canvas.Handle, as it may free the canvas handle
+    MaskDC := CreateCompatibleDC(0);
+    try
+      OldMask := SelectObject(MaskDC, MaskHandle);
+      TransparentStretchBlt(Canvas.Handle, XPos, R.Top + ButtonY, CellWidth, FButtonImages.Height,
+        FButtonImages.Canvas.Handle, Ord(ButtonImage) * CellWidth, 0, CellWidth, FButtonImages.Height,
+        MaskDC, Ord(ButtonImage) * CellWidth, 0);
+      SelectObject(MaskDC, OldMask);
+    finally
+      DeleteDC(MaskDC);
+    end;
   end;
 end;
 
@@ -21500,7 +21598,8 @@ begin
         // For quick checks some intermediate variables are used.
         UseBackground := (toShowBackground in FOptions.PaintOptions) and Assigned(FBackground.Graphic) and
           (poBackground in PaintOptions);
-        ShowCheckImages := Assigned(FCheckImages) and (toCheckSupport in FOptions.MiscOptions);
+        // Check toCheckSupport first, so that the check images are not created for trees without check boxes, see issue #1082
+        ShowCheckImages := (toCheckSupport in FOptions.MiscOptions) and Assigned(CheckImages);
         UseColumns := FHeader.UseColumns;
 
         // Adjust paint options to tree settings. Hide selection if told so or the tree is unfocused.

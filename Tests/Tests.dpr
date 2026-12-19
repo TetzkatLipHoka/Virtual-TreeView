@@ -20,6 +20,7 @@ uses
   VTBandsIssue1091Tests in 'VTBandsIssue1091Tests.pas',
   VTPaintTreeIssue1074Tests in 'VTPaintTreeIssue1074Tests.pas',
   VTFocusRectIssue765Tests in 'VTFocusRectIssue765Tests.pas',
+  VTScaleNodeHeightsIssue1408Tests in 'VTScaleNodeHeightsIssue1408Tests.pas',
   VTScrollRangeIssue983Tests in 'VTScrollRangeIssue983Tests.pas',
   VTFocusChangedIssue1379Tests in 'VTFocusChangedIssue1379Tests.pas',
   VTFixedColumnDragIssue1377Tests in 'VTFixedColumnDragIssue1377Tests.pas',
@@ -29,6 +30,9 @@ uses
   VTPaintToIssue632Tests in 'VTPaintToIssue632Tests.pas',
   VTToggleNodeIssue1415Tests in 'VTToggleNodeIssue1415Tests.pas',
   VTClipboardInUseTests in 'VTClipboardInUseTests.pas',
+  VTDefaultNodeHeightIssue1375Tests in 'VTDefaultNodeHeightIssue1375Tests.pas',
+  VTCheckImagesIssue1082Tests in 'VTCheckImagesIssue1082Tests.pas',
+  VTSortGlyphAboveCaptionIssue1242Tests in 'VTSortGlyphAboveCaptionIssue1242Tests.pas',
   VirtualTrees.MouseUtils in 'VirtualTrees.MouseUtils.pas',
   VTCellSelectionTests.VisibilityForm in 'VTCellSelectionTests.VisibilityForm.pas' {VisibilityForm},
   VTCellSelectionTests.VTSelectionTestForm in 'VTCellSelectionTests.VTSelectionTestForm.pas' {SelectionTestForm};

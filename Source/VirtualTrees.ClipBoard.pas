@@ -125,7 +125,8 @@ var
 implementation
 
 uses
-  {$IF CompilerVersion < 23}SysUtils{$ELSE}System.SysUtils{$IFEND};
+  {$IF CompilerVersion < 23}SysUtils{$ELSE}System.SysUtils{$IFEND},
+  VirtualTrees.Utils; // GetTickCount64() for RAD Studio versions older than 10.2, see issue #1410
 
 var
   _List: TList = nil;  //Note - not using class constructors as they are not supported on C++ Builder. See also issue #
@@ -155,7 +156,7 @@ end;
 
 //----------------------------------------------------------------------------------------------------------------------
 
-{$IF CompilerVersion >= 32}
+{$IF CompilerVersion >= 21}
 function RetryWhileClipboardIsInUse(const Operation: TFunc<HResult>): HResult;
 
 var
@@ -195,8 +196,8 @@ begin
     end);
 end;
 {$ELSE}
-// Compilers before RAD Studio 10.2: GetTickCount64 is not declared there, and Delphi 7 has neither generics nor
-// anonymous methods. Same retry loop without them; the Cardinal subtraction is wrap-around safe.
+// Delphi 7 and 2009: no "delayed" import for GetTickCount64 (see VirtualTrees.Utils), and Delphi 7 has neither generics
+// nor anonymous methods. Same retry loop without them; the Cardinal subtraction is wrap-around safe.
 
 function RetryClipboardOperation(const DataObject: IDataObject; Flush: Boolean): HResult;
 
