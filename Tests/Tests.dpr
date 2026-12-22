@@ -22,6 +22,7 @@ uses
   VTFocusRectIssue765Tests in 'VTFocusRectIssue765Tests.pas',
   VTScaleNodeHeightsIssue1408Tests in 'VTScaleNodeHeightsIssue1408Tests.pas',
   VTScrollRangeIssue983Tests in 'VTScrollRangeIssue983Tests.pas',
+  VTHeaderBackgroundTests in 'VTHeaderBackgroundTests.pas',
   VTFocusChangedIssue1379Tests in 'VTFocusChangedIssue1379Tests.pas',
   VTFixedColumnDragIssue1377Tests in 'VTFixedColumnDragIssue1377Tests.pas',
   VTCellSelectionTests in 'VTCellSelectionTests.pas',
